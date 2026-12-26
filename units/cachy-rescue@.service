@@ -1,0 +1,15 @@
+[Unit]
+Description=CachyOS encrypted recovery backup (%i)
+After=local-fs.target docker.service
+[Service]
+Type=oneshot
+PrivateMounts=yes
+PrivateTmp=yes
+Environment=HOME=/root
+Environment=XDG_CACHE_HOME=/var/cache/cachy-rescue
+CacheDirectory=cachy-rescue
+CacheDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/lib/cachy-rescue/backup %i
+TimeoutStartSec=infinity
+Nice=10

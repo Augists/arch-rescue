@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$1"
+docker ps -aq > ids
+mapfile -t ids < ids
+(( ${#ids[@]} > 0 ))
+docker inspect "${ids[@]}" > containers.json
+docker image inspect $(docker inspect -f '{{.Image}}' "${ids[@]}" | sort -u) > images.json
+docker network inspect $(docker network ls -q) > networks.json
+docker volume ls > volumes
+docker ps -a --format '{{.Names}} {{.Status}}' > status
+systemctl list-unit-files --state=enabled --no-legend > enabled
+systemctl list-units --type=service --state=running --no-legend > running
+lsblk -o NAME,SIZE,UUID,MODEL,SERIAL,FSTYPE,MOUNTPOINTS > disks
+findmnt -t btrfs,ext4,vfat,fuse.mergerfs > mounts
+pacman -Q > packages
+pacman -Qqe > explicit
+pacman -Qqm > foreign
+grep -q "^immich_postgres " status || { echo "Immich database missing"; exit 1; }
+if grep -q '^immich_postgres ' status; then
+  docker exec immich_postgres pg_dumpall --clean --if-exists --username=immich | gzip -1 > immich.sql.gz
+  gzip -t immich.sql.gz
+  zgrep -q 'PostgreSQL database cluster dump complete' immich.sql.gz
+fi

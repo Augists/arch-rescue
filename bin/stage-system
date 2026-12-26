@@ -1,0 +1,28 @@
+#!/bin/bash
+# Prepare a NEW tree on a blank, already mounted Btrfs top level.
+# No partitioning, formatting, overwriting, EFI writes or boot changes.
+set -euo pipefail
+[[ $EUID == 0 && ( $# == 2 || $# == 3 ) ]]
+src=$(realpath "$1")
+dst=$(realpath "$2")
+[[ $dst != / && $(findmnt -M "$dst" -no FSTYPE,FSROOT --raw) == 'btrfs /' ]]
+# In a Live environment the original filesystem identity comes from the restore.
+original=$(awk '$2=="/" && $1 ~ /^UUID=/ {print substr($1,6)}' "$src/system/etc/fstab")
+target=$(findmnt -M "$dst" -no UUID)
+[[ $original =~ ^[[:xdigit:]-]{36}$ && -n $target && $target != "$original" ]]
+[[ -z $(find "$dst" -mindepth 1 -maxdepth 1 -print -quit) ]]
+account=${3:-augists}
+[[ $account =~ ^[a-z_][a-z0-9_-]*$ ]]
+for p in system/etc/fstab "home/$account/docker" admin srv meta/efi meta/containers.json; do test -e "$src/$p"; done
+for vol in @ @root @home @srv @cache @log @tmp; do btrfs subvolume create "$dst/$vol"; done
+for pair in system:@ home:@home admin:@root srv:@srv; do
+  rsync -aHAXS --numeric-ids "$src/${pair%:*}/" "$dst/${pair#*:}/"
+done
+chmod 1777 "$dst/@tmp"
+# Hold Docker and parity sync until physical disks have been verified.
+for unit in docker.service docker.socket snapraid-sync.timer snapraid-scrub.timer; do
+  path="$dst/@/etc/systemd/system/$unit"
+  if [[ -e $path || -L $path ]]; then mv -T "$path" "$path.rescue-saved"; fi
+  ln -s /dev/null "$path"
+done
+echo 'Staged only. Fix UUIDs, EFI, boot entries, snapper and mounts before first boot.'

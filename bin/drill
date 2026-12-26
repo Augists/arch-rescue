@@ -1,0 +1,40 @@
+#!/bin/bash
+set -Eeuo pipefail
+source "$(dirname "$0")/load-host.sh" || exit 1
+umask 077
+export PATH=/usr/bin:/bin HOME=/root XDG_CACHE_HOME=/var/cache/cachy-rescue
+base=/usr/local/lib/cachy-rescue
+state=/var/lib/cachy-rescue
+dev=/dev/disk/by-id/${USB_ID}
+exec 8>/run/lock/cachy-rescue.lock
+flock -w 3600 8
+[[ $(blkid -s UUID -o value "$dev") == ${USB_UUID} ]]
+[[ $(findmnt -no UUID -M ${DATA_MOUNT}) == ${DATA_UUID} ]]
+if findmnt -S "$(readlink -f "$dev")" >/dev/null; then exit 1; fi
+work=$(mktemp -d /var/tmp/rescue-drill-XXXXXXXX)
+mkdir "$work/usb"
+mount -t exfat -o ro,nosuid,nodev,noexec,umask=077 "$dev" "$work/usb"
+trap 'umount "$work/usb" && find "$work" -xdev -depth -delete' EXIT
+export RESTIC_PASSWORD_FILE=$work/password
+"$base/derive" /home/${ACCOUNT}/.config/cachyos/rescue/age.key > "$RESTIC_PASSWORD_FILE"
+cmp "$RESTIC_PASSWORD_FILE" "$state/password"
+cd "$work"
+cmp usb/ventoy/ventoy.json "$base/ventoy.json"
+for copy in usb nas; do
+ repo=$work/usb/CachyOS-Rescue/restic
+ if [[ $copy == nas ]]; then repo=${DATA_MOUNT}/.cachy-rescue; fi
+ paths=(meta/immich.sql.gz meta/containers.json meta/images.json meta/efi/limine.conf meta/packages system/etc/fstab system/etc/snapraid.conf system/etc/samba/smb.conf system/etc/systemd/system/mergerfs-pool.service home/${ACCOUNT}/docker/immich/docker-compose.yml home/${ACCOUNT}/docker/immich/.env home/${ACCOUNT}/docker/immich/db19/19/PG_VERSION home/${ACCOUNT}/docker/openlist/data/data.db home/${ACCOUNT}/Downloads/nas-plan/deploy/media/docker-compose.yml)
+ args=()
+ for p in "${paths[@]}"; do args+=(--include "/$p"); done
+ "$base/restic" -r "$repo" --no-lock restore latest --verify --target "$work/$copy-out" "${args[@]}"
+ (cd "$copy-out"
+ for p in "${paths[@]}"; do test -s "$p" || { echo "Missing $p"; exit 1; }; done
+ gzip -t meta/immich.sql.gz
+ grep -qx 19 home/${ACCOUNT}/docker/immich/db19/19/PG_VERSION
+ python3 -c 'import json; print(len(json.load(open("meta/containers.json"))),"containers")'
+ sha256sum "${paths[@]}" > ../"$copy.sha")
+ echo "$copy verified"
+done
+cmp usb.sha nas.sha
+date -Is > "$state/drill-ok"
+echo "DRILL OK"

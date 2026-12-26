@@ -1,0 +1,40 @@
+#!/usr/bin/python3 -I
+"""Read data only. Never evaluate a user-owned file as shell code."""
+import json, os, pathlib, pwd, re, sys
+
+here = pathlib.Path(__file__).resolve().parent
+user = pwd.getpwuid(int(os.environ.get("SUDO_UID", os.getuid())))
+path = pathlib.Path(user.pw_dir) / ".config/cachyos/rescue/host.json"
+if here == pathlib.Path("/usr/local/lib/cachy-rescue"):
+    path = here / "host.json"
+elif (here.parent / "cachyos/rescue/host.json").is_file():
+    # Standalone recovery kit on the Ventoy data partition.
+    path = here.parent / "cachyos/rescue/host.json"
+if len(sys.argv) > 1:
+    path = pathlib.Path(sys.argv[1])
+uuid = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+fat = r"[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}"
+repo = r"(?:[0-9a-f]{8,64})?"
+rules = {
+    "ACCOUNT": r"[a-z_][a-z0-9_-]*", "ROOT_UUID": uuid, "EFI_UUID": fat,
+    "USB_UUID": fat, "USB_ID": r"usb-[A-Za-z0-9_.:+-]+-part[0-9]+",
+    "DATA_UUID": uuid, "PARITY_UUID": uuid,
+    "DATA_MOUNT": r"/mnt/[a-zA-Z0-9_-]+", "PARITY_MOUNT": r"/mnt/[a-zA-Z0-9_-]+",
+    "POOL_MOUNT": r"/mnt/[a-zA-Z0-9_-]+", "HOST_TAG": r"[a-zA-Z0-9_-]+",
+    "USB_REPO": repo, "NAS_REPO": repo, "SEED": r"\.cachy-rescue-seed-[0-9]+",
+    "SEED_SHA256": r"[0-9a-f]{64}", "WAYLAND_SOCKET": r"wayland-[0-9]+",
+}
+try:
+    cfg = json.loads(path.read_text())
+    if not isinstance(cfg,dict) or set(cfg) != set(rules):
+        raise ValueError("字段应与 config/host.example.json 一致")
+    for name,pattern in rules.items():
+        if not isinstance(cfg[name],str) or not re.fullmatch(pattern,cfg[name]):
+            raise ValueError("无效字段 " + name)
+    for group in (("ROOT_UUID","DATA_UUID","PARITY_UUID"),("DATA_MOUNT","PARITY_MOUNT","POOL_MOUNT"),("EFI_UUID","USB_UUID"),("USB_REPO","NAS_REPO")):
+        if all(cfg[k] for k in group) and len({cfg[k].lower() for k in group}) != len(group):
+            raise ValueError("配置中目标重复")
+except (ValueError,OSError) as exc:
+    sys.exit(f"{path}: {exc}")
+for name in rules:
+    print(name + "=" + cfg[name])

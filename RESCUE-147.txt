@@ -1,0 +1,19 @@
+CachyOS 应急卡  2026-12-23  更新前快照 147
+更新中途失败请保留终端输出，先别重启或清缓存。查看 /var/log/pacman.log。
+开机失败时先从 Limine 选 linux-cachyos-lts。若也失败，从 Snapshots 选择 147。
+核实 findmnt -no FSROOT / 与 uname -r。启动快照只用于排查，尚未永久回滚。
+旧内核 7.3.8-1-cachyos 和 6.18.67-1-cachyos-lts。回滚前保护 Docker 数据，
+单独挂载的 /home、/srv、/root 等不会随 @ 一起回滚。避免在旧系统写入新数据库。
+
+若 Limine 不可用，主板 UEFI 启动菜单选 Flash Disk → Ventoy → CachyOS ISO，
+进入 Live 桌面，勿点安装。在终端逐行执行，出错就停。只读查看 NVMe，不需要接入 NAS。
+sudo mkdir -p /mnt/rescue-top
+sudo mount -t btrfs -o ro,nologreplay,subvolid=5 "UUID=${ROOT_UUID:?先按 lsblk -f 设置原系统盘 ROOT_UUID}" /mnt/rescue-top
+sudo ls /mnt/rescue-top/@/.snapshots/147/snapshot/etc/fstab
+sudo find /mnt/rescue-top/@root -name snapshot-id -exec grep -xl 147 {} +
+# 将上一步输出的 snapshot-id 所在目录填入 BACKUP_DIR
+sudo bash -c 'cd "$1" && sha256sum -c SHA256SUMS' bash "${BACKUP_DIR:?请指定对应目录}"
+sudo tar -tf "$BACKUP_DIR/boot.tar" | head
+EFI 分区 UUID 见原系统 fstab 和 lsblk -f。boot.tar 是与 147 配套的 /boot 归档，存放在 NVMe 的 @root。
+不要仅覆盖 EFI 或混用新旧内核与模块。恢复前先保存故障现场及当前 EFI。
+U 盘本目录有旧内核与 Limine 包及签名，没有根文件系统副本。进入本目录执行 sha256sum -c SHA256SUMS。

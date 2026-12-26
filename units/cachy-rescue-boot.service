@@ -1,0 +1,6 @@
+[Unit]
+Description=Record healthy NAS boot
+After=docker.service mergerfs-pool.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/cachy-rescue/boot-check

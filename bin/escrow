@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+source "$(dirname "$0")/load-host.sh" || exit 1
+umask 077
+dev=/dev/disk/by-id/${USB_ID}
+key=$HOME/.config/cachyos/rescue/age.key
+[[ $EUID != 0 && -f $key && $(lsblk -ndo UUID "$dev") == ${USB_UUID} ]]
+udisksctl mount -b "$dev" -o nosuid,nodev,noexec
+trap 'udisksctl unmount -b "$dev"' EXIT
+root=$(findmnt -nro TARGET -S "$(readlink -f "$dev")")
+file=$root/CachyOS-Rescue/recovery-key.age
+[[ -d $root/CachyOS-Rescue && ! -e $file ]]
+age -p -o "$file" "$key"
+sync -f "$root"
+age -d "$file" | cmp "$key" -
+echo 'Encrypted key verified.'

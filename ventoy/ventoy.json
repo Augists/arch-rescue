@@ -1,0 +1,10 @@
+{
+  "control": [
+    {
+      "VTOY_MENU_TIMEOUT": "10"
+    },
+    {
+      "VTOY_DEFAULT_IMAGE": "VTOY_EXIT"
+    }
+  ]
+}

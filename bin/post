@@ -1,0 +1,14 @@
+#!/bin/bash
+set -eu
+source "$(dirname "$0")/load-host.sh" || exit 1
+[[ $(findmnt -no UUID -M /boot) == ${EFI_UUID} ]]
+for pkg in linux-cachyos linux-cachyos-lts; do
+  file=$(pacman -Qlq "$pkg" | grep -E '^/usr/lib/modules/[^/]+/vmlinuz$')
+  test -s "$file"
+  test -s "${file%/*}/modules.dep"
+done
+conf=$(find /boot -iname limine.conf -type f -print -quit)
+grep -iq cachyos-lts "$conf"
+grep -q '/.snapshots/' "$conf"
+test -s /var/lib/cachy-rescue/usb-ok
+echo "Last rescue backup: $(cat /var/lib/cachy-rescue/usb-ok)"

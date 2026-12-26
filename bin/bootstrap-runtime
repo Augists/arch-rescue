@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+[[ $# == 1 && -d $1 ]] || { echo '用法：bin/bootstrap-runtime 输出目录'; exit 2; }
+bundle=$(realpath "$1")
+[[ ! -e $bundle/runtime.tar.age && ! -L $bundle/runtime.tar.age ]] || { echo '目标已存在，拒绝覆盖'; exit 1; }
+cd "$(dirname "$0")/.."
+d=$(mktemp -d)
+trap 'find "$d" -depth -delete' EXIT
+bin/inventory "$d"
+systemctl --user list-unit-files --state=enabled --no-legend > "$d/user-enabled"
+tar -C "$d" -cf - . | age -r "$(age-keygen -y ~/.config/cachyos/rescue/age.key)" -o "$bundle/runtime.tar.age"
+age -d -i ~/.config/cachyos/rescue/age.key "$bundle/runtime.tar.age" | tar -C "$d" -df -
+du -h "$bundle"/*.age

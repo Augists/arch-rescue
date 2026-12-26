@@ -1,0 +1,25 @@
+#!/bin/bash
+set -Eeuo pipefail
+umask 077
+here=$(cd "$(dirname "$0")" && pwd)
+[[ $# -ge 3 ]] || { echo 'recover KEY_OR_--password REPO list | recover KEY_OR_--password REPO SNAPSHOT_ID NEW_DIRECTORY'; exit 2; }
+key=$1
+repo=$(realpath "$2")
+unset RESTIC_PASSWORD RESTIC_PASSWORD_COMMAND RESTIC_PASSWORD_FILE
+if [[ $key != --password ]]; then
+  work=$(mktemp -d)
+  trap 'find "$work" -depth -delete' EXIT
+  export RESTIC_PASSWORD_FILE=$work/pass
+  bash "$here/derive" "$key" > "$RESTIC_PASSWORD_FILE"
+fi
+opts=()
+if [[ ${RESCUE_OFFLINE_RO:-0} == 1 ]]; then opts+=(--no-lock); fi
+if [[ $3 == list ]]; then restic "${opts[@]}" -r "$repo" snapshots; exit; fi
+[[ $3 =~ ^[0-9a-f]{8,64}$ && $# == 4 ]]
+mkdir -m700 -- "$4"
+restic "${opts[@]}" -r "$repo" restore "$3" --target "$4" --verify
+test -s "$4/system/etc/fstab"
+test -s "$4/meta/containers.json"
+test -s "$4/meta/packages"
+test -d "$4/meta/efi"
+echo 'Restored into staging only. Check storage and database state before starting services.'

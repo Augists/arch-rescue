@@ -1,0 +1,22 @@
+#!/bin/bash
+set -Eeuo pipefail
+umask 077
+[[ $# == 3 ]] || { echo 'unpack KEY BOOTSTRAP_DIRECTORY NEW_DIRECTORY'; exit 2; }
+key=$(realpath "$1")
+src=$(realpath "$2")
+mkdir -m700 -- "$3"
+cd "$3"
+mkdir core runtime
+(cd "$src"; sha256sum -c SHA256SUMS)
+age -d -i "$key" "$src"/core-*.age | tar --zstd --no-same-owner -xf - -C core
+age -d -i "$key" "$src/runtime.tar.age" | tar --no-same-owner -xf - -C runtime
+gzip -t runtime/immich.sql.gz
+python3 - <<'PY'
+import json,sqlite3,pathlib
+containers=json.load(open('runtime/containers.json'))
+dbs=list(pathlib.Path('core/app-database-restore').rglob('*.db'))+[pathlib.Path('core/openlist-restore/data.db')]
+for db in dbs:
+    with sqlite3.connect(db.absolute().as_uri()+'?mode=ro',uri=True) as c:
+        if c.execute('pragma quick_check').fetchall()!=[('ok',)]: raise SystemExit('SQLite failed')
+print(len(containers),'containers,',len(dbs),'SQLite checks passed')
+PY

@@ -1,0 +1,100 @@
+#!/bin/bash
+set -Eeuo pipefail
+source "$(dirname "$0")/load-host.sh" || exit 1
+umask 077
+export PATH=/usr/bin:/bin
+base=/usr/local/lib/cachy-rescue
+state=/var/lib/cachy-rescue
+usb=/run/cachy-rescue/usb
+stage=/root/.cachy-rescue-stage
+dev=/dev/disk/by-id/${USB_ID}
+nas=${DATA_MOUNT}/.cachy-rescue
+mode=${1:?daily/pre/check/golden}
+trap 'echo "Backup failed at line $LINENO" >&2' ERR
+[[ $EUID == 0 && $mode =~ ^(daily|pre|check|golden)$ ]]
+exec 8>/run/lock/cachy-rescue.lock
+flock -w 3600 8
+[[ $(findmnt -no UUID -M /) == ${ROOT_UUID} ]]
+[[ $(findmnt -no UUID -M /boot) == ${EFI_UUID} ]]
+[[ $(blkid -s UUID -o value "$dev") == ${USB_UUID} ]]
+if findmnt -S "$(readlink -f "$dev")" >/dev/null; then echo 'Ventoy already mounted; unmount it first'; exit 1; fi
+mkdir -p "$usb"
+mount -t exfat -o nosuid,nodev,noexec,umask=077 "$dev" "$usb"
+snaps=()
+cleanup(){
+  set +e
+  for snap in "${snaps[@]}"; do btrfs subvolume delete "$snap"; done
+  if [[ -n ${work:-} ]]; then find "$work" -xdev -depth -delete; fi
+  sync -f "$usb"
+  umount "$usb"
+}
+trap cleanup EXIT
+repo=$usb/CachyOS-Rescue/restic
+export RESTIC_PASSWORD_FILE=$state/password
+r(){ "$base/restic" -r "$repo" "$@"; }
+n(){ "$base/restic" -r "$nas" "$@"; }
+nas_ok(){
+  [[ $(findmnt -no UUID -M ${DATA_MOUNT}) == ${DATA_UUID} && ! -L $nas ]] || return 1
+  if [[ -e $nas ]]; then [[ -d $nas && $(stat -c %u "$nas") == 0 ]] || return 1; fi
+  return 0
+}
+if [[ $mode == check ]]; then
+  r check --read-data-subset=10%
+  nas_ok
+  n check --read-data-subset=5%
+  (cd "$usb/CachyOS-Rescue/bootstrap"; sha256sum -c "$base/bootstrap.sha256")
+  (cd "$usb"; sha256sum -c "$base/iso.sha256")
+  exit
+fi
+if [[ $mode != pre && -e /var/lib/pacman/db.lck ]]; then echo 'pacman busy'; exit 1; fi
+if [[ ! -f $repo/config ]]; then
+  [[ ! -e $repo && ! -e $state/initialized && $mode == daily ]]
+  r init
+  touch "$state/initialized"
+fi
+r cat config >/dev/null
+[[ $(df -BM --output=avail "$usb" | tail -1 | tr -dc 0-9) -gt 4096 ]]
+mkdir -p "$stage"
+work=$(mktemp -d "$stage/meta-XXXXXXXX")
+"$base/inventory" "$work"
+# Capture /boot while the Limine writer is excluded. Release before lengthy USB I/O.
+exec 9>>/run/lock/boot-partition.lock
+flock -w 300 9
+mkdir "$work/efi"
+cp -a /boot/. "$work/efi/"
+exec 9>&-
+for pair in /root:admin /:system /home:home /srv:srv; do
+  path=$stage/${pair#*:}
+  btrfs subvolume snapshot -r "${pair%:*}" "$path"
+  snaps+=("$path")
+done
+# Keep repository paths stable even though the staging directory is temporary.
+[[ ! -e $stage/meta ]]
+mv -T "$work" "$stage/meta"
+work=$stage/meta
+cd "$stage"
+r backup --host "$HOST_TAG" --tag "$mode" --one-file-system \
+  --exclude 'admin/.cache/restic' --exclude 'system/.snapshots' --exclude 'system/var/lib/pacman/db.lck' \
+  --exclude 'system/var/lib/cachy-rescue/password' --exclude 'admin/.cachy-rescue-stage' \
+  --exclude "home/${ACCOUNT}/.cache" --exclude "home/${ACCOUNT}/.config/nas/age.key" --exclude "home/${ACCOUNT}/.config/cachyos/rescue" \
+  --exclude "home/${ACCOUNT}/docker/immich/model-cache" --exclude "home/${ACCOUNT}/docker/jellyfin/cache" \
+  system home admin srv meta
+r dump latest /meta/packages | cmp - meta/packages
+r snapshots --latest 2
+date -Is > "$state/usb-ok"
+if [[ $mode != pre ]]; then
+  nas_ok
+  if [[ ! -f $nas/config ]]; then
+    [[ ! -e $nas && ! -e $state/nas-initialized ]]
+    mkdir -m700 "$nas"
+    n init --copy-chunker-params --from-repo "$repo" --from-password-file "$RESTIC_PASSWORD_FILE"
+    touch "$state/nas-initialized"
+  fi
+  n copy --from-repo "$repo" --from-password-file "$RESTIC_PASSWORD_FILE"
+  n dump latest /meta/packages | cmp - meta/packages
+  date -Is > "$state/nas-ok"
+  if [[ $(df -BM --output=avail "$usb" | tail -1 | tr -dc 0-9) -lt 20480 ]]; then
+    n check
+    r forget --host "$HOST_TAG" --group-by host --keep-last 2 --keep-daily 7 --keep-weekly 4 --keep-monthly 3 --keep-tag golden --prune
+  fi
+fi

@@ -1,0 +1,8 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = *
+[Action]
+Description = Checking kernels and Limine entries
+When = PostTransaction
+Exec = /usr/local/lib/cachy-rescue/post

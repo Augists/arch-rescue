@@ -1,0 +1,6 @@
+[Unit]
+Description=Verify services after boot
+[Timer]
+OnBootSec=5min
+[Install]
+WantedBy=timers.target

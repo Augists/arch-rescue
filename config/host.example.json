@@ -1,0 +1,18 @@
+{
+  "ACCOUNT": "augists",
+  "ROOT_UUID": "",
+  "EFI_UUID": "",
+  "USB_UUID": "",
+  "USB_ID": "",
+  "DATA_UUID": "",
+  "PARITY_UUID": "",
+  "DATA_MOUNT": "/mnt/disk1",
+  "PARITY_MOUNT": "/mnt/parity",
+  "POOL_MOUNT": "/mnt/pool",
+  "HOST_TAG": "cachyos",
+  "USB_REPO": "",
+  "NAS_REPO": "",
+  "SEED": "",
+  "SEED_SHA256": "",
+  "WAYLAND_SOCKET": "wayland-1"
+}

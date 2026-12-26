@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+source "$(dirname "$0")/load-host.sh" || exit 1
+[[ $(findmnt -no UUID -M ${DATA_MOUNT}) == ${DATA_UUID} ]]
+[[ $(findmnt -no UUID -M ${PARITY_MOUNT}) == ${PARITY_UUID} ]]
+[[ $(findmnt -no FSTYPE -M ${POOL_MOUNT}) == fuse.mergerfs ]]
+for p in ${DATA_MOUNT}/{.nas-media-mounted,apps/immich,photos,media,downloads}; do test -e "$p"; done
+echo 'Storage OK'
+if [[ ${1:-} == storage ]]; then exit 0; fi
+systemctl is-active docker mergerfs-pool sshd smb nmb tailscaled NetworkManager
+docker ps -a --format '{{.Names}}  {{.Status}}'
+for name in openlist jellyfin immich_{postgres,server,redis,machine_learning} nas-media-{prowlarr,radarr,sonarr,qbittorrent}-1 nas-monitoring-{scrutiny,scrutiny-proxy,uptime-kuma}-1; do
+  [[ $(docker inspect -f '{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$name") =~ ^true[[:space:]](healthy)?$ ]] || { echo "Check $name"; exit 1; }
+done
+echo '13 containers running; inspect application data separately.'

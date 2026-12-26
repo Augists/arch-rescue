@@ -1,0 +1,6 @@
+#!/bin/bash
+set -eu
+base=/usr/local/lib/cachy-rescue
+"$base/validate"
+test -e "/usr/lib/modules/$(uname -r)/modules.dep"
+{ date -Is; uname -r; pacman -Q linux-cachyos linux-cachyos-lts limine; } > /var/lib/cachy-rescue/last-healthy-boot
